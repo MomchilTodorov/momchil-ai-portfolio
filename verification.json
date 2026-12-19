@@ -1,0 +1,34 @@
+{
+  "static_hosting": true,
+  "content_source": "frontend/public/content/portfolio.json",
+  "wordpress_backend": false,
+  "profile_role": "Applied AI Engineer",
+  "project_slugs": [
+    "catalog-copilot",
+    "ai-store-assistant",
+    "n8n-catalog-copilot"
+  ],
+  "cv_download": "/assets/momchil-todorov-cv.docx",
+  "prerendered_routes": 5,
+  "expected_origin": "https://momchil-ai-portfolio.pages.dev",
+  "canonical_and_preview_metadata": true,
+  "bootstrap_script_escaping": true,
+  "no_agency_or_wordpress_references": true,
+  "react_dom": {
+    "hydration": true,
+    "static_json_refresh": true,
+    "gallery_navigation": true,
+    "gallery_drag": true,
+    "about_panel": true,
+    "copy_email": true,
+    "filtering": true,
+    "case_navigation": true,
+    "route_focus": true,
+    "metadata": true,
+    "case_state_metadata": true,
+    "not_found": true,
+    "error_and_retry": true,
+    "requests": 4
+  },
+  "browser_visual_qa": "Not part of this automated command. Check desktop and mobile layouts separately in a browser."
+}

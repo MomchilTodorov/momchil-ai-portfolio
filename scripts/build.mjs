@@ -1,0 +1,60 @@
+import {build as viteBuild,loadEnv} from 'vite';
+import {build as esbuild} from 'esbuild';
+import {readFile,writeFile,mkdir,stat} from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {validatePortfolio,safeURL} from '../frontend/src/api.js';
+import {homeDescription,homeTitle} from '../frontend/src/profile-positioning.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const data = validatePortfolio(JSON.parse(await readFile(path.join(root, 'frontend/public/content/portfolio.json'), 'utf8')));
+if (!data.projects.length) throw new Error('The portfolio content must include at least one project.');
+
+await viteBuild({configFile: path.join(root, 'vite.config.mjs')});
+
+const cvUrl = safeURL(data.profile.cvUrl);
+if (!cvUrl.startsWith('/assets/')) throw new Error(`The CV download must be a local /assets/ file (${cvUrl || 'missing'}).`);
+const distUrl = pathToFileURL(path.join(root, 'dist') + path.sep);
+const cvFileUrl = new URL(cvUrl.slice(1), distUrl);
+if (!cvFileUrl.href.startsWith(distUrl.href)) throw new Error(`The CV download must point inside the build output (${cvUrl}).`);
+const cvFile = await stat(cvFileUrl).catch(error => {
+  if (error.code === 'ENOENT') return null;
+  throw error;
+});
+if (!cvFile?.isFile() || cvFile.size === 0) throw new Error(`The build output is missing a non-empty CV download at ${cvUrl}.`);
+
+await mkdir(path.join(root, '.local'), {recursive: true});
+const serverBundle = path.join(root, '.local/entry-server.mjs');
+await esbuild({
+  entryPoints: [path.join(root, 'frontend/src/entry-server.jsx')],
+  outfile: serverBundle, bundle: true, platform: 'node', format: 'esm', packages: 'external', jsx: 'automatic',
+  define: {'import.meta.env.BASE_URL': JSON.stringify('/')},
+});
+const {render} = await import(pathToFileURL(serverBundle).href + '?build=' + Date.now());
+const template = await readFile(path.join(root, 'dist/index.html'), 'utf8');
+const env = loadEnv('production', root, '');
+const origin = process.env.PUBLIC_SITE_URL || env.PUBLIC_SITE_URL || '';
+const escape = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const routes = ['/', ...data.projects.map(project => `/work/${project.slug}/`), '/404/'];
+for (const route of routes) {
+  const project = data.projects.find(item => route === `/work/${item.slug}/`);
+  const title = route === '/404/' ? 'Page not found — ' + data.profile.name : project ? project.title + ' — ' + data.profile.name : homeTitle(data.profile);
+  const description = project?.summary || homeDescription(data.profile);
+  let html = template.replace('<div id="root"><!--app-html--></div>', `<div id="root" data-prerendered="true">${render(route, data)}</div>`);
+  html = html.replace(/<title>.*?<\/title>/s, () => `<title>${escape(title)}</title>`)
+    .replace(/(<meta name="description" content=")[^"]*"/, (_, prefix) => `${prefix}${escape(description)}"`)
+    .replace(/(<meta property="og:title" content=")[^"]*"/, (_, prefix) => `${prefix}${escape(title)}"`)
+    .replace(/(<meta property="og:description" content=")[^"]*"/, (_, prefix) => `${prefix}${escape(description)}"`);
+  const image = safeURL(project ? project.image : data.projects[0]?.image);
+  if (origin && image && (project || route === '/')) {
+    const preview = `<meta property="og:image" content="${escape(new URL(image, origin).href)}">`;
+    html = html.replace('</head>', () => `${preview}</head>`);
+  }
+  if (origin && route !== '/404/') {
+    html = html.replace('</head>', () => `<link rel="canonical" href="${escape(new URL(route, origin).href)}"></head>`);
+  }
+  const destination = route === '/404/' ? path.join(root, 'dist/404.html') : path.join(root, 'dist', route, 'index.html');
+  await mkdir(path.dirname(destination), {recursive: true});
+  await writeFile(destination, html);
+}
+console.log(`Prerendered ${routes.length} routes for the static AI portfolio.`);
